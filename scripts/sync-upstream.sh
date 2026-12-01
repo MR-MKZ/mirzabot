@@ -872,8 +872,13 @@ fi
 START_BRANCH="$(git branch --show-current)"
 info "Starting on branch: ${START_BRANCH}"
 
-info "Fetching ${UPSTREAM_REMOTE} (branches + tags)..."
-run git fetch "$UPSTREAM_REMOTE" --tags --prune
+if [[ "$CUSTOM_RELEASE" -eq 1 ]]; then
+    info "Fetching ${UPSTREAM_REMOTE} (branches only)..."
+    run git fetch "$UPSTREAM_REMOTE" --no-tags --prune --no-prune-tags
+else
+    info "Fetching ${UPSTREAM_REMOTE} (branches + tags)..."
+    run git fetch "$UPSTREAM_REMOTE" --tags --prune
+fi
 
 UPSTREAM_REF="${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}"
 

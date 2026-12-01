@@ -28,6 +28,7 @@ $cronStatus['php_cli'] = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
 $cronStatus['pdo_mysql'] = extension_loaded('pdo_mysql');
 
 try {
+    unset($cronStatus['dispatcher_error']);
     foreach ($cronStatus['pdo_mysql'] ? mirza_cron_jobs() : [] as $job) {
         $script = $cronbotDir . '/' . $job['job'] . '.php';
         if (!is_file($script)) {
@@ -42,9 +43,14 @@ try {
             continue;
         }
 
+        // A failed require_once in a job can leave later jobs without a connection.
+        require_once dirname($cronbotDir) . '/config.php';
+        if (!isset($pdo) || !$pdo instanceof PDO) {
+            throw new RuntimeException('Cron database connection was not initialized');
+        }
+
         if ($job['job'] === 'lottery') {
             if ($scorestatus === null) {
-                require_once dirname($cronbotDir) . '/config.php';
                 require_once dirname($cronbotDir) . '/function.php';
                 $setting = config_all('setting');
                 $scorestatus = intval($setting['scorestatus'] ?? 0);
@@ -64,12 +70,20 @@ try {
         }
         $cronStatus['jobs'][$job['job']] = ['time' => $jobStart, 'error' => $jobError];
     }
+} catch (Throwable $e) {
+    $cronStatus['dispatcher_error'] = $e->getMessage();
+    error_log('mirza cron: dispatcher: ' . $cronStatus['dispatcher_error']);
+    http_response_code(500);
 } finally {
     @mkdir(dirname($cronStatusFile), 0775, true);
     @file_put_contents($cronStatusFile, json_encode($cronStatus));
     mirza_cron_release_host_slot($slotFh);
     flock($lockFh, LOCK_UN);
     fclose($lockFh);
+}
+
+if (isset($cronStatus['dispatcher_error']) && PHP_SAPI === 'cli') {
+    exit(1);
 }
 
 /** @return resource|null */

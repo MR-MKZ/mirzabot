@@ -37,6 +37,7 @@ CUSTOM_BRANCH="${CUSTOM_BRANCH:-draft}"
 MAIN_BRANCH="${MAIN_BRANCH:-main}"
 UPSTREAM_BRANCH="${UPSTREAM_BRANCH:-main}"
 UPSTREAM_REPO="${UPSTREAM_REPO:-mahdiMGF2/mirzabot}"
+UPSTREAM_TAG_REFS="refs/upstream-tags/${UPSTREAM_REMOTE}"
 WATCHLIST_FILE="${WATCHLIST_FILE:-scripts/custom-watchlist.txt}"
 
 DO_PUSH=0
@@ -453,18 +454,20 @@ origin_repo_slug() {
 }
 
 latest_upstream_tag() {
-    local tag
-    tag="$(git describe --tags --abbrev=0 "${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}" 2>/dev/null || true)"
-    if [[ -z "$tag" ]]; then
-        tag="$(git tag -l --sort=-v:refname | head -n1 || true)"
+    local ref
+    ref="$(git for-each-ref --merged "${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}" \
+        --sort=-version:refname --count=1 --format='%(refname)' "${UPSTREAM_TAG_REFS}/" 2>/dev/null || true)"
+    if [[ -z "$ref" ]]; then
+        ref="$(git for-each-ref --sort=-version:refname --count=1 \
+            --format='%(refname)' "${UPSTREAM_TAG_REFS}/")"
     fi
-    printf '%s' "$tag"
+    printf '%s' "${ref#"${UPSTREAM_TAG_REFS}/"}"
 }
 
 custom_changes_block() {
-    local base_ref="$1"
+    local base_ref="${UPSTREAM_TAG_REFS}/$1"
     local log=""
-    if git rev-parse -q --verify "refs/tags/${base_ref}" >/dev/null; then
+    if git show-ref --verify --quiet "$base_ref"; then
         log="$(git log --oneline "${base_ref}..${CUSTOM_BRANCH}" 2>/dev/null | head -n 40 || true)"
     else
         log="$(git log --oneline "${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}..${CUSTOM_BRANCH}" 2>/dev/null | head -n 40 || true)"
@@ -872,13 +875,10 @@ fi
 START_BRANCH="$(git branch --show-current)"
 info "Starting on branch: ${START_BRANCH}"
 
-if [[ "$CUSTOM_RELEASE" -eq 1 ]]; then
-    info "Fetching ${UPSTREAM_REMOTE} (branches only)..."
-    run git fetch "$UPSTREAM_REMOTE" --no-tags --prune --no-prune-tags
-else
-    info "Fetching ${UPSTREAM_REMOTE} (branches + tags)..."
-    run git fetch "$UPSTREAM_REMOTE" --tags --prune
-fi
+# Upstream and fork releases can use the same tag name for different commits.
+info "Fetching ${UPSTREAM_REMOTE} (branches + upstream tag refs)..."
+run git -c "remote.${UPSTREAM_REMOTE}.fetch=+refs/tags/*:${UPSTREAM_TAG_REFS}/*" \
+    fetch "$UPSTREAM_REMOTE" --no-tags --prune --no-prune-tags
 
 UPSTREAM_REF="${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}"
 
